@@ -16,6 +16,7 @@ import warnings
 import os
 import requests
 import time
+import threading
 from typing import List, Dict, Union, Optional
 from thefuzz import fuzz  # type: ignore
 import datetime
@@ -27,8 +28,29 @@ load_dotenv(os.path.join(cur_dir, "../.env"))
 S2_API_KEY = os.environ.get("SEMANTIC_SCHOLAR_API_KEY")
 print(f"Using S2 API Key: {S2_API_KEY}")
 
+# S2 API keys allow 1 request/second across all endpoints. The extra 0.1s is
+# a margin for network jitter, so requests also *arrive* at least 1s apart.
+S2_MIN_INTERVAL_SEC = 1.1
+S2_MAX_RETRIES = 8
+_s2_rate_lock = threading.Lock()
+_s2_last_request_time = 0.0
+
 
 # --- SEMANTIC SCHOLAR UTILS ---
+
+
+def s2_wait_for_rate_limit():
+    """Blocks until S2_MIN_INTERVAL_SEC has passed since the previous S2 request.
+
+    Call right before every S2 request. Thread-safe, so concurrent callers are
+    serialized; separate processes sharing a key are not coordinated.
+    """
+    global _s2_last_request_time
+    with _s2_rate_lock:
+        delay = _s2_last_request_time + S2_MIN_INTERVAL_SEC - time.monotonic()
+        if delay > 0:
+            time.sleep(delay)
+        _s2_last_request_time = time.monotonic()
 
 
 def s2_title_search(
@@ -59,16 +81,23 @@ def s2_title_search(
             return True
 
     try:
-        rsp = requests.get(
-            "https://api.semanticscholar.org/graph/v1/paper/search",
-            headers=headers,
-            params={
-                "query": title_query,
-                "limit": 3,
-                "fields": "title,authors,venue,year,abstract,citationCount,journal,publicationDate",
-            },
-            timeout=5,
-        )
+        # S2 sometimes returns 429 even below the nominal rate, so back off and
+        # retry rather than silently dropping the paper.
+        for attempt in range(S2_MAX_RETRIES):
+            s2_wait_for_rate_limit()
+            rsp = requests.get(
+                "https://api.semanticscholar.org/graph/v1/paper/search",
+                headers=headers,
+                params={
+                    "query": title_query,
+                    "limit": 3,
+                    "fields": "title,authors,venue,year,abstract,citationCount,journal,publicationDate",
+                },
+                timeout=5,
+            )
+            if rsp.status_code != 429:
+                break
+            time.sleep(min(2**attempt, 10))
         if rsp.status_code != 200:
             return None
         results = rsp.json().get("data", [])

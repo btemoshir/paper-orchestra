@@ -29,6 +29,7 @@ from utils.pdf_utils import get_paper_references_from_pdf, load_paper
 from utils.common_utils import create_log_folder
 from utils.content_parsing_utils import extract_paper_title_from_citation
 from utils.claude_cli_utils import is_claude_model
+from utils.scholar_utils import s2_wait_for_rate_limit
 from utils.llm_backend_utils import call_llm_with_text_prompt
 
 from dotenv import load_dotenv  # type: ignore
@@ -124,6 +125,7 @@ class ReferenceF1V1Evaluator:
         params = {"query": paper_title, "limit": 1, "fields": "paperId,title"}
 
         try:
+            s2_wait_for_rate_limit()
             response = requests.get(
                 self.S2_SEARCH_URL, headers=self.headers, params=params, timeout=20
             )
