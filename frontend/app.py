@@ -152,7 +152,7 @@ def render_sidebar():
         "Select Model", models, disabled=st.session_state.locked
     )
 
-    templates = ["cvpr2025", "iclr2025"]
+    templates = ["cvpr2025", "iclr2025", "icml2026"]
     selected_template = st.sidebar.selectbox(
         "Select Template", templates, disabled=st.session_state.locked
     )
