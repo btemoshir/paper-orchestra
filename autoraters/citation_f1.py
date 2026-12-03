@@ -28,6 +28,7 @@ from threading import Lock
 from utils.pdf_utils import get_paper_references_from_pdf, load_paper
 from utils.common_utils import create_log_folder
 from utils.content_parsing_utils import extract_paper_title_from_citation
+from utils.claude_cli_utils import is_claude_model
 from utils.llm_backend_utils import call_llm_with_text_prompt
 
 from dotenv import load_dotenv  # type: ignore
@@ -101,8 +102,13 @@ class ReferenceF1V1Evaluator:
         ]
 
         # Parallel extraction of titles from citation strings
+        title_model_name = (
+            self.model_name
+            if is_claude_model(self.model_name)
+            else "gemini-3-flash-preview"
+        )
         cleaned_titles = Parallel(n_jobs=10, backend="threading")(
-            delayed(extract_paper_title_from_citation)(ref)
+            delayed(extract_paper_title_from_citation)(ref, title_model_name)
             for ref in tqdm(cleaned_refs, desc="Extracting Titles from Text")
         )
 

@@ -45,6 +45,27 @@ Acting like an orchestrated team of specialized agents, it handles outline gener
     SMTP_PASSWORD=your_password
     ```
 
+### Using Claude without API keys
+
+Any model name starting with `claude` (e.g. `claude-opus-5-5`, `claude-sonnet-5-5`) is run through the local [Claude Code](https://claude.com/claude-code) CLI (`claude -p`), using whatever login it already has (e.g. a Claude subscription). No API key is needed; just make sure `claude` is installed and logged in.
+
+```bash
+python paper_writing_cli.py \
+  --raw_materials_dir /path_to_your_raw_materials/ \
+  --latex_template_dir templates/cvpr2025 \
+  --writer_model_name claude-opus-5-5 \
+  --reflection_model_name claude-opus-5-5 \
+  --plotting_model_name claude-opus-5-5 \
+  --image_model_name claude-opus-5-5 \
+  --use_plotting true
+```
+
+Notes:
+- Images and PDFs are passed to Claude as temporary files that it opens with its `Read` tool; the literature search uses Claude's `WebSearch` in place of Google Search grounding.
+- Sampling parameters such as `temperature` are ignored, since the CLI does not expose them.
+- Claude cannot generate images, so with a Claude `--image_model_name` diagrams are drawn with matplotlib code, like plots.
+- `SEMANTIC_SCHOLAR_API_KEY` is still optional; without it, Semantic Scholar requests are rate limited more strictly.
+
 ## Dataset
 
 The dataset used for paper generation is **not included** in this code repository. It will be released separately at a later date.

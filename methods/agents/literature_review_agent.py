@@ -26,6 +26,7 @@ from methods.prompts.literature_review_agent import (
     literature_review_agent_writter_prompt,
 )
 from utils.gemini_utils import call_gemini_with_contents, parse_gemini_latex_results
+from utils.claude_cli_utils import is_claude_model
 from utils.scholar_utils import s2_title_search
 
 
@@ -461,8 +462,14 @@ class HybridLiteratureAgent:
             {DiscoveryResult.model_json_schema()}
             """
 
+        # With a Claude writer, search with the same Claude model (via WebSearch).
+        search_model_name = (
+            self.model_name
+            if is_claude_model(self.model_name)
+            else "gemini-3-flash-preview"
+        )
         response_dict = call_gemini_with_contents(
-            model_name="gemini-3-flash-preview",
+            model_name=search_model_name,
             contents=[prompt],
             generation_configs={
                 "tools": [self.google_search_tool],

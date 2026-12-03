@@ -27,6 +27,7 @@ from utils.gemini_utils import (
     call_gemini_with_contents,
     generate_image_with_gemini,
 )
+from utils.claude_cli_utils import is_claude_model
 
 cur_dir = os.path.dirname(os.path.realpath(__file__))
 PB_DIR = os.path.join(cur_dir, "../../PaperBanana")
@@ -653,8 +654,11 @@ def generate_figure_visuals(
     """
     Generates the figure based on the task type.
     """
-    if task_name == "plot":
-        prompt_text = f"Use python matplotlib to generate a statistical plot based on the following detailed description: {figure_description}\n Only provide the code without any explanations. Code:"
+    # Claude can't generate images, so with a Claude image model diagrams are
+    # drawn with matplotlib code, like plots.
+    if task_name == "plot" or is_claude_model(image_model_name):
+        figure_kind = "statistical plot" if task_name == "plot" else "diagram"
+        prompt_text = f"Use python matplotlib to generate a {figure_kind} based on the following detailed description: {figure_description}\n Only provide the code without any explanations. Code:"
         contents = [
             types.Part.from_text(text=PLOT_VISUALIZER_AGENT_SYSTEM_PROMPT),
             types.Part.from_text(text=prompt_text),
