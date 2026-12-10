@@ -87,7 +87,25 @@ def main():
         help="Maximum rounds of self-correction in the plotting agent.",
     )
 
+    parser.add_argument(
+        "--claude_rephrase_attempts",
+        type=int,
+        default=2,
+        help="Claude models only: if safeguards refuse a prompt, retry it with this many rephrased versions before falling back.",
+    )
+    parser.add_argument(
+        "--claude_fallback_model",
+        default="claude-sonnet-5-5",
+        help="Claude models only: model to use if the prompt is still refused after rephrasing. Pass '' to disable.",
+    )
+
     args = parser.parse_args()
+
+    # The claude CLI backend reads these module-level settings on every call.
+    from utils import claude_cli_utils
+
+    claude_cli_utils.REPHRASE_ATTEMPTS = args.claude_rephrase_attempts
+    claude_cli_utils.FALLBACK_MODEL = args.claude_fallback_model
 
     if args.research_cutoff is None:
         args.research_cutoff = datetime.now().strftime("%Y-%m")

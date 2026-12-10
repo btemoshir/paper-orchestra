@@ -82,7 +82,12 @@ class ContentRefinementAgent:
             return ""
 
     def _get_peer_review(self, pdf_path: str, iteration_label: str) -> dict:
-        """Helper to call the external reviewer."""
+        """Helper to call the external reviewer.
+
+        Returns (review, score), or (None, None) if the review failed. A failed
+        review is an error, not a score of 0: scoring it 0 would read as the
+        paper getting worse and wrongly stop refinement.
+        """
         print(f" >> [AgentReview] Generating feedback for {iteration_label} paper...")
         try:
             paper_text = load_paper(pdf_path=pdf_path)
@@ -92,7 +97,7 @@ class ContentRefinementAgent:
                 model_name=self.model_name,
             )
 
-            score = review.get("Overall", 0)
+            score = float(review["Overall"])  # missing/non-numeric -> failed review
             print(f" >> [Reviewer] Score for {iteration_label}: {score}/10")
 
             version_name = "v0" if iteration_label == "initial" else iteration_label
@@ -102,11 +107,11 @@ class ContentRefinementAgent:
             with open(review_path, "w", encoding="utf-8") as f:
                 json.dump(review, f, indent=4)
 
-            return review, float(score)
+            return review, score
         except Exception as e:
             print(f" >> [Reviewer] Error generating review: {e}")
             traceback.print_exc()
-            return {"Error": str(e), "Overall": 0}, 0.0
+            return None, None
 
     def _get_formatting_review(self, pdf_path: str, iteration_label: str) -> dict:
         """Helper to call VLM for formatting feedback."""
@@ -245,8 +250,14 @@ Respond in JSON format with the following structure:
 
         final_valid_pdf_path = initial_pdf_path
 
+        # Without a baseline review there is nothing to address or compare against.
+        n_reflections = self.max_reflections
+        if current_peer_review is None:
+            print(" >> ERROR: Baseline review failed. Skipping content refinement.")
+            n_reflections = 0
+
         # --- Content Refinement Loop ---
-        for i in range(self.max_reflections):
+        for i in range(n_reflections):
             print(f"\n=== Refinement Iteration {i+1}/{self.max_reflections} ===")
 
             cur_filename = f"refined_paper_v{i+1}"
@@ -332,6 +343,21 @@ INSTRUCTION:
                 pdf_to_grid_images(cur_pdf_path, screenshots_dir)
 
                 new_review, new_score = self._get_peer_review(cur_pdf_path, f"v{i+1}")
+
+                # Review failed: we can't judge this draft, so discard it, keep the
+                # previous accepted version, and try another iteration.
+                if new_review is None:
+                    print(
+                        f" >> ERROR: Review of v{i+1} failed. Discarding v{i+1}, keeping previous version."
+                    )
+                    self.worklogs[f"v{i+1}"] = {
+                        "round": i + 1,
+                        "agent_plan": parsed["json"],
+                        "outcome": "REVIEW_ERROR",
+                    }
+                    with open(worklog_save_path, "w", encoding="utf-8") as f:
+                        json.dump(self.worklogs, f, indent=4)
+                    continue
 
                 # --- COMPARISON LOGIC & METRICS EXTRACTION ---
                 old_metrics = self._extract_scores(current_peer_review)
