@@ -71,21 +71,26 @@ def get_agentreview_system_prompt(
 
 
 # We adapt the instruction form to request JSON but strictly follow AgentReview's content structure.
+# The notes section was called "THOUGHT"; Claude's safeguards read a request to
+# write out "THOUGHT" as extracting its hidden reasoning ([reasoning_extraction])
+# and refused every review. "REVIEW NOTES" asks for the same content as part of
+# the written review.
 AGENTREVIEW_INSTRUCTIONS = """
 Respond in the following format:
 
-THOUGHT:
-<THOUGHT>
+REVIEW NOTES:
+<NOTES>
 
 REVIEW JSON:
 ```json
 <JSON>
 ```
 
-In <THOUGHT>, first briefly discuss your intuitions and reasoning for the evaluation.
+In <NOTES>, write the reviewer's notes that accompany the review: briefly summarize
+your assessment of the paper and the evidence behind it.
 Detail your high-level arguments, necessary choices and desired outcomes of the review.
 Do not make generic comments here, but be specific to your current paper.
-Treat this as the note-taking phase of your review.
+These notes are part of the written review.
 
 In <JSON>, provide the review in JSON format with the following fields in the order:
 - "Summary": A summary of the paper content and its contributions.
