@@ -22,6 +22,7 @@ subscription), so no API key is needed. Any model name starting with
 import json
 import mimetypes
 import os
+import re
 import subprocess
 import tempfile
 import time
@@ -49,9 +50,33 @@ REPHRASE_PREAMBLES = [
 ]
 
 
+class ClaudeRefusal(RuntimeError):
+    """A reply that was refused or cut off by safeguards rather than a real answer."""
+
+
+# Phrases of a "soft" refusal: a plain-text reply declining the task (e.g. after a
+# safeguards cut-off mid-answer). Only checked on replies that failed to parse,
+# so a false match costs just a skipped verbatim retry.
+SOFT_REFUSAL_RE = re.compile(
+    r"\b(won't|will not|can't|cannot|unable to)\b.{0,60}?"
+    r"\b(continu|regenerat|help|assist|complete|provide)",
+    re.IGNORECASE | re.DOTALL,
+)
+
+
 def _is_refusal(error: Exception) -> bool:
     """True if the CLI error is a safeguards refusal, not a transient failure."""
-    return "safeguards flagged" in str(error).lower()
+    return isinstance(error, ClaudeRefusal) or "safeguards flagged" in str(error).lower()
+
+
+def _diagnostics(out: dict) -> str:
+    """Why the CLI stopped: e.g. stop_reason=max_tokens means the reply was truncated."""
+    usage = out.get("usage") or {}
+    return (
+        f"stop_reason={out.get('stop_reason')}, terminal_reason={out.get('terminal_reason')}, "
+        f"safety_stops={out.get('safety_stops')}, num_turns={out.get('num_turns')}, "
+        f"output_tokens={usage.get('output_tokens')}"
+    )
 
 
 def is_claude_model(model_name: str) -> bool:
@@ -167,16 +192,31 @@ def call_claude_cli_with_contents(
                     raise RuntimeError(
                         f"claude CLI failed (exit {proc.returncode}): {proc.stderr.strip()}"
                     )
+                diag = _diagnostics(out)
                 if out.get("is_error"):
-                    raise RuntimeError(f"claude CLI returned an error: {out.get('result')}")
+                    raise RuntimeError(
+                        f"claude CLI returned an error ({diag}): {out.get('result')}"
+                    )
 
                 raw_response = out["result"]
-                parsed_response = result_parsing_func(raw_response)
+                # A truncated reply may still parse (json_repair), so flag it anyway.
+                if out.get("stop_reason") not in (None, "end_turn"):
+                    print(f"Warning: claude CLI reply did not end normally ({diag}).")
 
-                if check_parsed_response_not_none:
-                    assert (
-                        parsed_response is not None
-                    ), f"Parsed response is None, Here is the raw response:\n{raw_response}"
+                try:
+                    parsed_response = result_parsing_func(raw_response)
+                    if check_parsed_response_not_none:
+                        assert (
+                            parsed_response is not None
+                        ), f"Parsed response is None, Here is the raw response:\n{raw_response}"
+                except Exception as e:
+                    # No usable answer: a safety cut-off or a plain-text decline is a
+                    # refusal (go to the next step); anything else is retried as is.
+                    if out.get("safety_stops") or SOFT_REFUSAL_RE.search(raw_response):
+                        raise ClaudeRefusal(
+                            f"reply refused or cut off ({diag}): {raw_response[:1000]}"
+                        ) from e
+                    raise RuntimeError(f"{e}\n({diag})") from e
 
                 if step > 0:
                     how = "fallback model" if cur_model != model_name else f"rephrase {step}"
@@ -190,7 +230,7 @@ def call_claude_cli_with_contents(
             except Exception as e:
                 if _is_refusal(e):
                     print(
-                        f"Warning: claude CLI call (model={cur_model}) refused by safeguards "
+                        f"Warning: claude CLI call (model={cur_model}) refused "
                         f"(step {step + 1}/{len(steps)}). Error: {e}",
                     )
                     step += 1
