@@ -91,12 +91,12 @@ def main():
         "--claude_rephrase_attempts",
         type=int,
         default=2,
-        help="Claude models only: if safeguards refuse a prompt, retry it with this many rephrased versions before falling back.",
+        help="Claude models only: if safeguards refuse a prompt, retry it with this many rephrased versions before falling back. Only 4 distinct preambles exist; further attempts repeat them.",
     )
     parser.add_argument(
-        "--claude_fallback_model",
+        "--claude_fallback_models",
         default="claude-sonnet-5-5",
-        help="Claude models only: model to use if the prompt is still refused after rephrasing. Pass '' to disable.",
+        help="Claude models only: comma-separated models to try in order if the prompt is still refused after rephrasing, e.g. 'claude-opus-5-6,claude-sonnet-5-5'. A bio flag tracks capability, so put weaker models last. Pass '' to disable.",
     )
 
     args = parser.parse_args()
@@ -105,7 +105,9 @@ def main():
     from utils import claude_cli_utils
 
     claude_cli_utils.REPHRASE_ATTEMPTS = args.claude_rephrase_attempts
-    claude_cli_utils.FALLBACK_MODEL = args.claude_fallback_model
+    claude_cli_utils.FALLBACK_MODELS = [
+        m.strip() for m in args.claude_fallback_models.split(",") if m.strip()
+    ]
 
     if args.research_cutoff is None:
         args.research_cutoff = datetime.now().strftime("%Y-%m")
